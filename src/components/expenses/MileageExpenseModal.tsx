@@ -5,7 +5,7 @@
  */
 
 import React, { useState } from 'react';
-import { Car, Info, X } from 'lucide-react';
+import { Car, Info, Percent, X } from 'lucide-react';
 import type { ExpenseRecord } from '../../types/expense';
 import { formatCurrency } from '../../utils/currencyMath';
 import {
@@ -14,6 +14,7 @@ import {
   formatMileageRate,
   getIrsMileageRateForDate,
 } from '../../utils/mileageRates';
+import { ExciseTaxSplitPanel } from './ExciseTaxSplitPanel';
 import './MileageExpenseModal.css';
 
 interface MileageExpenseModalProps {
@@ -39,6 +40,7 @@ export const MileageExpenseModal: React.FC<MileageExpenseModalProps> = ({
     : `${initialEndDate.substring(0, 4)}-01-01`;
   const initialPreset = getIrsMileageRateForDate(initialEndDate);
 
+  const [activeTab, setActiveTab] = useState<'mileage' | 'excise'>('mileage');
   const [startDate, setStartDate] = useState(initialStartDate);
   const [endDate, setEndDate] = useState(initialEndDate);
   const [milesStr, setMilesStr] = useState('');
@@ -131,9 +133,11 @@ export const MileageExpenseModal: React.FC<MileageExpenseModalProps> = ({
               <Car size={20} aria-hidden="true" />
             </div>
             <div>
-              <h2>Log Business Mileage</h2>
+              <h2>{activeTab === 'mileage' ? 'Log Business Mileage' : 'Vehicle Excise Tax Split'}</h2>
               <p className="modal-subtitle">
-                Auto-calculate your Schedule C Line 9 deduction from total miles
+                {activeTab === 'mileage'
+                  ? 'Auto-calculate your Schedule C Line 9 deduction from total miles'
+                  : 'Compare personal vs. business miles to split Schedule C Line 23 excise tax'}
               </p>
             </div>
           </div>
@@ -147,6 +151,32 @@ export const MileageExpenseModal: React.FC<MileageExpenseModalProps> = ({
           </button>
         </div>
 
+        <div className="mileage-modal-tabs" role="tablist" aria-label="Mileage calculator mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'mileage'}
+            className={`mileage-tab-btn ${activeTab === 'mileage' ? 'active' : ''}`}
+            onClick={() => setActiveTab('mileage')}
+          >
+            <Car size={15} aria-hidden="true" />
+            <span>Standard Mileage</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'excise'}
+            className={`mileage-tab-btn ${activeTab === 'excise' ? 'active' : ''}`}
+            onClick={() => setActiveTab('excise')}
+          >
+            <Percent size={15} aria-hidden="true" />
+            <span>Excise Tax Split</span>
+          </button>
+        </div>
+
+        {activeTab === 'excise' ? (
+          <ExciseTaxSplitPanel onAdd={onAdd} onClose={handleResetAndClose} />
+        ) : (
         <form onSubmit={handleSubmit}>
           <div className="modal-body form-grid">
             {/* Live Deduction Preview */}
@@ -293,6 +323,7 @@ export const MileageExpenseModal: React.FC<MileageExpenseModalProps> = ({
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

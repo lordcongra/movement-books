@@ -5,6 +5,7 @@
  * Uses cents-safe rounding via roundCurrency().
  */
 
+import type { ExpenseRecord } from '../types/expense';
 import { roundCurrency } from './currencyMath';
 
 export interface MileageRatePreset {
@@ -88,4 +89,97 @@ export function formatMileageRate(ratePerMile: number): string {
   const cents = ratePerMile * 100;
   const formattedCents = Number.isInteger(cents) ? cents.toFixed(0) : cents.toFixed(1);
   return `${formattedCents}¢/mi ($${ratePerMile.toFixed(3)})`;
+}
+
+export interface ExtractedBusinessMiles {
+  totalMiles: number;
+  entryCount: number;
+}
+
+/**
+ * Extracts total logged business miles for a given tax year from existing
+ * "Travel & Mileage" expense records (supports both Stride CSV imports and
+ * manual MileageExpenseModal entries).
+ */
+export function extractBusinessMilesFromRecords(
+  records: ExpenseRecord[],
+  year: number
+): ExtractedBusinessMiles {
+  const yearPrefix = String(year);
+  let totalMiles = 0;
+  let entryCount = 0;
+
+  for (const record of records) {
+    if (!record.date.startsWith(yearPrefix)) continue;
+
+    const isMileageCategory =
+      record.category === 'Travel & Mileage' ||
+      (record.isSplit && record.splits.some((s) => s.category === 'Travel & Mileage'));
+    if (!isMileageCategory) continue;
+
+    const combinedText = `${record.description || ''} ${record.notes || ''}`;
+    // Match patterns like "8.00 mi", "963.992 mi", "1,024.5 miles"
+    const match = combinedText.match(/(\d[\d,]*(?:\.\d+)?)\s*(?:mi|miles?)\b/i);
+    if (!match) continue;
+
+    const parsed = parseFloat(match[1].replace(/,/g, ''));
+    if (Number.isFinite(parsed) && parsed > 0) {
+      totalMiles += parsed;
+      entryCount += 1;
+    }
+  }
+
+  return {
+    totalMiles: Math.round(totalMiles * 1000) / 1000,
+    entryCount,
+  };
+}
+
+export interface ExciseTaxSplitResult {
+  totalMiles: number;
+  businessPct: number; // 0 to 100, rounded to 2 decimal places
+  personalPct: number; // 0 to 100, strictly 100 - businessPct
+  businessAmount: number; // cents-safe
+  personalAmount: number; // cents-safe, strictly total - businessAmount
+}
+
+/**
+ * Calculates the business-use percentage and exact split amounts for vehicle
+ * excise tax (Schedule C Line 23). Strictly enforces:
+ *   businessAmount + personalAmount === roundCurrency(exciseTaxAmount)
+ */
+export function calculateExciseTaxSplit(
+  exciseTaxAmount: number,
+  businessMiles: number,
+  personalMiles: number
+): ExciseTaxSplitResult {
+  const safeTax = Number.isFinite(exciseTaxAmount) && exciseTaxAmount > 0 ? roundCurrency(exciseTaxAmount) : 0;
+  const safeBiz = Number.isFinite(businessMiles) && businessMiles > 0 ? businessMiles : 0;
+  const safePers = Number.isFinite(personalMiles) && personalMiles > 0 ? personalMiles : 0;
+  const totalMiles = Math.round((safeBiz + safePers) * 1000) / 1000;
+
+  if (totalMiles <= 0) {
+    return {
+      totalMiles: 0,
+      businessPct: 0,
+      personalPct: 0,
+      businessAmount: 0,
+      personalAmount: safeTax,
+    };
+  }
+
+  const rawRatio = safeBiz / totalMiles;
+  const businessPct = Math.round(rawRatio * 10000) / 100; // 2 decimal places
+  const personalPct = Math.round((100 - businessPct) * 100) / 100;
+
+  const businessAmount = roundCurrency(safeTax * rawRatio);
+  const personalAmount = roundCurrency(safeTax - businessAmount);
+
+  return {
+    totalMiles,
+    businessPct,
+    personalPct,
+    businessAmount,
+    personalAmount,
+  };
 }

@@ -109,10 +109,10 @@ export const ExpenseToolbar: React.FC<ExpenseToolbarProps> = ({
             type="button"
             className="secondary-action-btn"
             onClick={onOpenMileageModal}
-            title="Log business mileage and auto-calculate IRS deduction"
+            title="Log business mileage or calculate vehicle excise tax business-use split"
           >
             <Car size={14} aria-hidden="true" />
-            <span>Log Mileage</span>
+            <span>Mileage &amp; Excise</span>
           </button>
 
           <button

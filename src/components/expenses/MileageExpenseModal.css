@@ -106,9 +106,138 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Modal Tab Switcher */
+.mileage-modal-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  padding: 0.75rem 1.5rem 0;
+  background-color: var(--card-bg);
+}
+
+.mileage-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mileage-tab-btn:hover {
+  color: var(--text-main);
+  border-color: var(--primary-border);
+}
+
+.mileage-tab-btn.active {
+  background-color: var(--primary-subtle);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* Excise Tax Split Preview */
+.excise-preview-card {
+  background-color: var(--card-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.excise-preview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.excise-ratio-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background-color: #94a3b8;
+  overflow: hidden;
+}
+
+.excise-ratio-biz {
+  height: 100%;
+  background-color: var(--income-green);
+  transition: width 150ms ease;
+}
+
+.excise-split-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.excise-split-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.excise-stat-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.excise-stat-biz {
+  font-size: 0.95rem;
+  color: var(--income-green);
+  font-variant-numeric: tabular-nums;
+}
+
+.excise-stat-pers {
+  font-size: 0.95rem;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.excise-stat-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.excise-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.excise-helper-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
 @media (max-width: 640px) {
   .mileage-preview-card {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .excise-split-summary-grid {
+    grid-template-columns: 1fr;
+  }
+  .mileage-modal-tabs {
+    grid-template-columns: 1fr;
+    padding: 0.75rem 1rem 0;
   }
 }
