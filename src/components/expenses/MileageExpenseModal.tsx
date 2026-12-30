@@ -31,10 +31,16 @@ export const MileageExpenseModal: React.FC<MileageExpenseModalProps> = ({
   onClose,
   onAdd,
 }) => {
-  const initialDate = getTodayIso();
-  const initialPreset = getIrsMileageRateForDate(initialDate);
+  const initialEndDate = getTodayIso();
+  const initialStartDate = initialEndDate.startsWith('2026-')
+    ? parseInt(initialEndDate.substring(5, 7), 10) >= 7
+      ? '2026-07-01'
+      : '2026-01-01'
+    : `${initialEndDate.substring(0, 4)}-01-01`;
+  const initialPreset = getIrsMileageRateForDate(initialEndDate);
 
-  const [date, setDate] = useState(initialDate);
+  const [startDate, setStartDate] = useState(initialStartDate);
+  const [endDate, setEndDate] = useState(initialEndDate);
   const [milesStr, setMilesStr] = useState('');
   const [rateStr, setRateStr] = useState(String(initialPreset.rate));
   const [source, setSource] = useState('Stride Mileage Log');
@@ -48,11 +54,16 @@ export const MileageExpenseModal: React.FC<MileageExpenseModalProps> = ({
   const validMiles = Number.isFinite(miles) && miles > 0 ? miles : 0;
   const validRate = Number.isFinite(rate) && rate > 0 ? rate : 0;
   const calculatedTotal = calculateMileageDeduction(validMiles, validRate);
+  const spans2026RateChange =
+    Boolean(startDate && endDate) &&
+    startDate <= '2026-06-30' &&
+    endDate >= '2026-07-01';
 
-  const handleDateChange = (nextDate: string) => {
-    setDate(nextDate);
+  const handleEndDateChange = (nextDate: string) => {
+    setEndDate(nextDate);
     const matched = getIrsMileageRateForDate(nextDate);
     setRateStr(String(matched.rate));
+    if (errorMsg) setErrorMsg(null);
   };
 
   const handlePresetClick = (presetRate: number) => {
@@ -72,6 +83,10 @@ export const MileageExpenseModal: React.FC<MileageExpenseModalProps> = ({
       setErrorMsg('Please enter a valid positive number of business miles.');
       return;
     }
+    if (startDate && endDate && startDate > endDate) {
+      setErrorMsg('Start date must be on or before the end date.');
+      return;
+    }
     if (validRate <= 0) {
       setErrorMsg('Please enter a valid mileage rate per mile.');
       return;
@@ -82,11 +97,15 @@ export const MileageExpenseModal: React.FC<MileageExpenseModalProps> = ({
     }
 
     const vendorName = source.trim() || 'IRS Standard Mileage';
-    const description = `Business Mileage: ${validMiles} mi @ ${formatMileageRate(validRate)}`;
-    const defaultNote = `${validMiles} business miles × $${validRate.toFixed(3)}/mi`;
+    const rangeLabel =
+      startDate && endDate && startDate !== endDate
+        ? `${startDate} to ${endDate}`
+        : endDate || startDate;
+    const description = `Business Mileage (${rangeLabel}): ${validMiles} mi @ ${formatMileageRate(validRate)}`;
+    const defaultNote = `${validMiles} business miles (${rangeLabel}) × $${validRate.toFixed(3)}/mi`;
 
     onAdd({
-      date,
+      date: endDate || startDate,
       vendor: vendorName,
       description,
       amount: calculatedTotal,
@@ -143,38 +162,59 @@ export const MileageExpenseModal: React.FC<MileageExpenseModalProps> = ({
 
             {errorMsg && <div className="mileage-error-msg">{errorMsg}</div>}
 
+            <div className="form-group">
+              <label htmlFor="mileage_miles">Business Miles *</label>
+              <input
+                id="mileage_miles"
+                type="number"
+                step="any"
+                min="0"
+                placeholder="e.g., 963.992"
+                className="modal-input mileage-input-highlight"
+                value={milesStr}
+                onChange={(e) => {
+                  setMilesStr(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                autoFocus
+                required
+              />
+            </div>
+
             <div className="form-row-2">
               <div className="form-group">
-                <label htmlFor="mileage_miles">Business Miles *</label>
+                <label htmlFor="mileage_start_date">Start Date</label>
                 <input
-                  id="mileage_miles"
-                  type="number"
-                  step="any"
-                  min="0"
-                  placeholder="e.g., 963.992"
-                  className="modal-input mileage-input-highlight"
-                  value={milesStr}
+                  id="mileage_start_date"
+                  type="date"
+                  className="modal-input"
+                  value={startDate}
                   onChange={(e) => {
-                    setMilesStr(e.target.value);
+                    setStartDate(e.target.value);
                     if (errorMsg) setErrorMsg(null);
                   }}
-                  autoFocus
-                  required
                 />
               </div>
 
               <div className="form-group">
-                <label htmlFor="mileage_date">Log Date *</label>
+                <label htmlFor="mileage_end_date">End Date *</label>
                 <input
-                  id="mileage_date"
+                  id="mileage_end_date"
                   type="date"
                   className="modal-input"
-                  value={date}
-                  onChange={(e) => handleDateChange(e.target.value)}
+                  value={endDate}
+                  onChange={(e) => handleEndDateChange(e.target.value)}
                   required
                 />
               </div>
             </div>
+
+            {spans2026RateChange && (
+              <div className="mileage-error-msg">
+                This date range crosses July 1, 2026, when the IRS rate changed from 72.5¢/mi to
+                76.0¢/mi. For exact reporting, log Jan–Jun and Jul–Dec as two separate entries.
+              </div>
+            )}
 
             <div className="form-group">
               <label htmlFor="mileage_rate">IRS Standard Rate ($/mile) *</label>

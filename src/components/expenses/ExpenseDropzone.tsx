@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { parseBankCsv } from '../../utils/bankParser';
 import { parseStripeCsv } from '../../utils/stripeParser';
+import { isStrideMileageCsvHeader, parseStrideCsv } from '../../utils/strideParser';
 import { formatCurrency } from '../../utils/currencyMath';
 import { useExpenseStore } from '../../stores/expenseSlice';
 
@@ -48,89 +49,165 @@ export const ExpenseDropzone = forwardRef<ExpenseDropzoneHandle>((_, ref) => {
     triggerStripeUpload: () => fileInputRef.current?.click(),
   }));
 
-  const processCsvText = (csvText: string, filename: string) => {
+  const processSingleCsv = (csvText: string, filename: string): ImportStatus => {
+    const headerLine = (csvText.split(/\r?\n/)[0] || '').toLowerCase();
+    const isStride = isStrideMileageCsvHeader(headerLine);
+    const isItemizedStripe =
+      (headerLine.includes('feature_name') || headerLine.includes('feature name')) &&
+      (headerLine.includes('suite') || headerLine.includes('billing_status') || headerLine.includes('billing status'));
+    const isStripe =
+      !isStride && (headerLine.includes('fee') || headerLine.includes('balance transaction') || isItemizedStripe);
+
+    if (isStride) {
+      const strideRes = parseStrideCsv(csvText, { filename, defaultYear: selectedYear });
+
+      if (strideRes.errors.length > 0 && strideRes.records.length === 0) {
+        return {
+          type: 'error',
+          message: `Stride mileage import error: ${strideRes.errors.join(' ')}`,
+        };
+      }
+
+      const { added, duplicates } = addExpenses(strideRes.records);
+      const zeroMsg =
+        strideRes.zeroDistanceSkipped > 0
+          ? ` Skipped ${strideRes.zeroDistanceSkipped} zero-mile row${strideRes.zeroDistanceSkipped === 1 ? '' : 's'}.`
+          : '';
+
+      if (added === 0 && duplicates > 0) {
+        return {
+          type: 'warning',
+          message: `All ${duplicates} Stride mileage trips in "${filename}" were already imported.${zeroMsg}`,
+          details: { added: 0, duplicates, amount: 0 },
+        };
+      }
+
+      return {
+        type: 'success',
+        message: `Imported ${added} Stride mileage trip${added === 1 ? '' : 's'} (${strideRes.totalMiles.toFixed(2)} mi • ${formatCurrency(strideRes.totalDeduction)} deduction).${zeroMsg}`,
+        details: { added, duplicates, amount: strideRes.totalDeduction },
+      };
+    }
+
+    if (isStripe) {
+      const stripeRes = parseStripeCsv(csvText, { filename, defaultYear: selectedYear });
+
+      if (stripeRes.errors.length > 0 && stripeRes.records.length === 0) {
+        return {
+          type: 'error',
+          message: `Stripe import error: ${stripeRes.errors.join(' ')}`,
+        };
+      }
+
+      const { added, duplicates } = addExpenses(stripeRes.records);
+
+      if (added === 0 && duplicates > 0) {
+        return {
+          type: 'warning',
+          message: `All ${duplicates} Stripe fee records in "${filename}" were already imported.`,
+          details: { added: 0, duplicates, amount: 0 },
+        };
+      }
+      return {
+        type: 'success',
+        message: `Imported ${added} Stripe processing fee record${added === 1 ? '' : 's'} (${formatCurrency(stripeRes.totalFees)} total fees).`,
+        details: { added, duplicates, amount: stripeRes.totalFees },
+      };
+    }
+
+    // Parse as Bank Statement or Google Sheets Expense / Food Log
+    const bankRes = parseBankCsv(csvText, { filename, defaultYear: selectedYear });
+
+    if (bankRes.errors.length > 0 && bankRes.records.length === 0) {
+      return {
+        type: 'error',
+        message: `Import error: ${bankRes.errors.join(' ')}`,
+      };
+    }
+
+    const { added, duplicates, updated } = addExpenses(bankRes.records);
+    const isFood = /food|meal/i.test(filename);
+    const logType = isFood ? 'food & meal log' : 'expense';
+
+    if (added === 0 && updated === 0 && duplicates > 0) {
+      return {
+        type: 'warning',
+        message: `All ${duplicates} ${logType} records in "${filename}" were already imported with their current categories.`,
+        details: { added: 0, duplicates, amount: 0, filteredDeposits: bankRes.depositsSkipped },
+      };
+    }
+    if (updated > 0 && added === 0) {
+      return {
+        type: 'success',
+        message: `Updated ${updated} existing record${updated === 1 ? '' : 's'} in "${filename}" to ${isFood ? 'Meals (Tax Deductible)' : 'their updated category'}.${bankRes.depositsSkipped > 0 ? ` Filtered out ${bankRes.depositsSkipped} deposit row${bankRes.depositsSkipped === 1 ? '' : 's'}.` : ''}`,
+        details: {
+          added: 0,
+          duplicates,
+          amount: bankRes.totalExpenseAmount,
+          filteredDeposits: bankRes.depositsSkipped,
+        },
+      };
+    }
+    const updateMsg = updated > 0 ? ` (and updated ${updated} existing records to ${isFood ? 'Meals (Tax Deductible)' : 'new category'})` : '';
+    return {
+      type: 'success',
+      message: `Imported ${added} ${logType} record${added === 1 ? '' : 's'}${updateMsg} (${formatCurrency(bankRes.totalExpenseAmount)} total).${bankRes.depositsSkipped > 0 ? ` Filtered out ${bankRes.depositsSkipped} deposit/credit row${bankRes.depositsSkipped === 1 ? '' : 's'}.` : ''}`,
+      details: {
+        added,
+        duplicates,
+        amount: bankRes.totalExpenseAmount,
+        filteredDeposits: bankRes.depositsSkipped,
+      },
+    };
+  };
+
+  const readFileText = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (event) => resolve(String(event.target?.result ?? ''));
+      reader.onerror = () => reject(new Error(`Could not read file "${file.name}".`));
+      reader.readAsText(file);
+    });
+
+  const handleFiles = async (fileList: FileList) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
     setIsProcessing(true);
     setImportStatus(null);
 
     try {
-      const headerLine = (csvText.split('\n')[0] || '').toLowerCase();
-      const isItemizedStripe =
-        (headerLine.includes('feature_name') || headerLine.includes('feature name')) &&
-        (headerLine.includes('suite') || headerLine.includes('billing_status') || headerLine.includes('billing status'));
-      const isStripe = headerLine.includes('fee') || headerLine.includes('balance transaction') || isItemizedStripe;
+      const results: ImportStatus[] = [];
+      for (const file of files) {
+        const text = await readFileText(file);
+        results.push(processSingleCsv(text, file.name));
+      }
 
-      if (isStripe) {
-        const stripeRes = parseStripeCsv(csvText, { filename, defaultYear: selectedYear });
-
-        if (stripeRes.errors.length > 0 && stripeRes.records.length === 0) {
-          setImportStatus({
-            type: 'error',
-            message: `Stripe import error: ${stripeRes.errors.join(' ')}`,
-          });
-          setIsProcessing(false);
-          return;
-        }
-
-        const { added, duplicates } = addExpenses(stripeRes.records);
-
-        if (added === 0 && duplicates > 0) {
-          setImportStatus({
-            type: 'warning',
-            message: `All ${duplicates} Stripe fee records in "${filename}" were already imported.`,
-            details: { added: 0, duplicates, amount: 0 },
-          });
-        } else {
-          setImportStatus({
-            type: 'success',
-            message: `Imported ${added} Stripe processing fee record${added === 1 ? '' : 's'} (${formatCurrency(stripeRes.totalFees)} total fees).`,
-            details: { added, duplicates, amount: stripeRes.totalFees },
-          });
-        }
+      if (results.length === 1) {
+        setImportStatus(results[0]);
       } else {
-        // Parse as Bank Statement or Google Sheets Expense / Food Log
-        const bankRes = parseBankCsv(csvText, { filename, defaultYear: selectedYear });
+        const totalAdded = results.reduce((sum, r) => sum + (r.details?.added ?? 0), 0);
+        const totalDuplicates = results.reduce((sum, r) => sum + (r.details?.duplicates ?? 0), 0);
+        const totalAmount = results.reduce((sum, r) => sum + (r.details?.amount ?? 0), 0);
+        const errors = results.filter((r) => r.type === 'error');
 
-        if (bankRes.errors.length > 0 && bankRes.records.length === 0) {
+        if (errors.length === results.length) {
           setImportStatus({
             type: 'error',
-            message: `Import error: ${bankRes.errors.join(' ')}`,
+            message: errors.map((e) => e.message).join(' | '),
           });
-          setIsProcessing(false);
-          return;
-        }
-
-        const { added, duplicates, updated } = addExpenses(bankRes.records);
-        const isFood = /food|meal/i.test(filename);
-        const logType = isFood ? 'food & meal log' : 'expense';
-
-        if (added === 0 && updated === 0 && duplicates > 0) {
+        } else if (totalAdded === 0 && totalDuplicates > 0) {
           setImportStatus({
             type: 'warning',
-            message: `All ${duplicates} ${logType} records in "${filename}" were already imported with their current categories.`,
-            details: { added: 0, duplicates, amount: 0, filteredDeposits: bankRes.depositsSkipped },
-          });
-        } else if (updated > 0 && added === 0) {
-          setImportStatus({
-            type: 'success',
-            message: `Updated ${updated} existing record${updated === 1 ? '' : 's'} in "${filename}" to ${isFood ? 'Meals (Tax Deductible)' : 'their updated category'}.${bankRes.depositsSkipped > 0 ? ` Filtered out ${bankRes.depositsSkipped} deposit row${bankRes.depositsSkipped === 1 ? '' : 's'}.` : ''}`,
-            details: {
-              added: 0,
-              duplicates,
-              amount: bankRes.totalExpenseAmount,
-              filteredDeposits: bankRes.depositsSkipped,
-            },
+            message: `Processed ${files.length} files: all ${totalDuplicates} records were already imported.`,
+            details: { added: 0, duplicates: totalDuplicates, amount: 0 },
           });
         } else {
-          const updateMsg = updated > 0 ? ` (and updated ${updated} existing records to ${isFood ? 'Meals (Tax Deductible)' : 'new category'})` : '';
+          const errSuffix = errors.length > 0 ? ` (${errors.length} file error${errors.length === 1 ? '' : 's'})` : '';
           setImportStatus({
-            type: 'success',
-            message: `Imported ${added} ${logType} record${added === 1 ? '' : 's'}${updateMsg} (${formatCurrency(bankRes.totalExpenseAmount)} total).${bankRes.depositsSkipped > 0 ? ` Filtered out ${bankRes.depositsSkipped} deposit/credit row${bankRes.depositsSkipped === 1 ? '' : 's'}.` : ''}`,
-            details: {
-              added,
-              duplicates,
-              amount: bankRes.totalExpenseAmount,
-              filteredDeposits: bankRes.depositsSkipped,
-            },
+            type: errors.length > 0 ? 'warning' : 'success',
+            message: `Imported ${totalAdded} records across ${files.length} files (${formatCurrency(totalAmount)} total).${errSuffix}`,
+            details: { added: totalAdded, duplicates: totalDuplicates, amount: totalAmount },
           });
         }
       }
@@ -138,7 +215,7 @@ export const ExpenseDropzone = forwardRef<ExpenseDropzoneHandle>((_, ref) => {
       console.error('Error processing expense CSV:', err);
       setImportStatus({
         type: 'error',
-        message: `Failed to process "${filename}": ${err instanceof Error ? err.message : 'Unknown parse error'}`,
+        message: `Failed to process CSV: ${err instanceof Error ? err.message : 'Unknown parse error'}`,
       });
     } finally {
       setIsProcessing(false);
@@ -164,35 +241,18 @@ export const ExpenseDropzone = forwardRef<ExpenseDropzoneHandle>((_, ref) => {
 
     const files = e.dataTransfer.files;
     if (files && files.length > 0) {
-      readAndProcessFile(files[0]);
+      void handleFiles(files);
     }
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
-      readAndProcessFile(files[0]);
+      void handleFiles(files);
     }
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-  };
-
-  const readAndProcessFile = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target?.result as string;
-      if (text) {
-        processCsvText(text, file.name);
-      }
-    };
-    reader.onerror = () => {
-      setImportStatus({
-        type: 'error',
-        message: `Could not read file "${file.name}".`,
-      });
-    };
-    reader.readAsText(file);
   };
 
   return (
@@ -216,6 +276,7 @@ export const ExpenseDropzone = forwardRef<ExpenseDropzoneHandle>((_, ref) => {
           ref={fileInputRef}
           type="file"
           accept=".csv,text/csv"
+          multiple
           style={{ display: 'none' }}
           onChange={handleFileChange}
         />
@@ -230,10 +291,10 @@ export const ExpenseDropzone = forwardRef<ExpenseDropzoneHandle>((_, ref) => {
 
         <div className="dropzone-text-group">
           <p className="dropzone-main-text">
-            <strong>Click to upload</strong> or drag and drop Bank, Stripe, or Google Sheets CSV
+            <strong>Click to upload</strong> or drag and drop Bank, Stripe, Stride Mileage, or Google Sheets CSV
           </p>
           <p className="dropzone-sub-text">
-            Auto-detects bank debits, Stripe fees, and Google Sheets expense/food logs. 100% client-side privacy.
+            Auto-detects bank debits, Stripe fees, Stride mileage logs (multiple files OK), and expense/food logs. 100% client-side privacy.
           </p>
         </div>
 

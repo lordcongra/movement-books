@@ -65,3 +65,13 @@ export interface StripeParseResult {
   warnings: string[];
   errors: string[];
 }
+
+export interface StrideParseResult {
+  records: ExpenseRecord[];
+  totalParsed: number;
+  totalMiles: number;
+  totalDeduction: number;
+  zeroDistanceSkipped: number;
+  warnings: string[];
+  errors: string[];
+}
