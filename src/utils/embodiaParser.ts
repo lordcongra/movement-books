@@ -100,16 +100,56 @@ export function normalizePaymentMethod(rawMethod?: string | null): PaymentMethod
 const MONTH_NAMES_PATTERN =
   'January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec';
 const UNQUOTED_DATE_REGEX = new RegExp(
-  `(^|,)\\s*(${MONTH_NAMES_PATTERN})\\s+(\\d{1,2}),\\s+(\\d{4})\\s*(?=,|$|\\r|\\n)`,
+  `(^|,)[ \\t]*(${MONTH_NAMES_PATTERN})\\s+(\\d{1,2}),\\s+(\\d{4})[ \\t]*(?=,|$|\\r|\\n)`,
   'gim'
 );
 
 /**
  * Sanitizes CSV content by wrapping unquoted "Month DD, YYYY" dates in double quotes.
- * This prevents naive CSV parsers from splitting the date on its inner comma.
+ * Quote-aware so dates inside already-quoted CSV fields (e.g., multi-date "Paid at"
+ * columns) are never mutated, and escaped double quotes ("") are preserved.
  */
 export function sanitizeEmbodiaCsv(csvContent: string): string {
-  return csvContent.replace(UNQUOTED_DATE_REGEX, '$1"$2 $3, $4"');
+  let result = '';
+  let segmentStart = 0;
+  let inQuotes = false;
+  let i = 0;
+
+  while (i < csvContent.length) {
+    const ch = csvContent[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (csvContent[i + 1] === '"') {
+          // Escaped quote inside a quoted field; skip both characters
+          i += 2;
+          continue;
+        }
+        inQuotes = false;
+        result += csvContent.slice(segmentStart, i + 1);
+        segmentStart = i + 1;
+      }
+      i += 1;
+    } else {
+      if (ch === '"') {
+        if (i > segmentStart) {
+          result += csvContent
+            .slice(segmentStart, i)
+            .replace(UNQUOTED_DATE_REGEX, '$1"$2 $3, $4"');
+        }
+        inQuotes = true;
+        segmentStart = i;
+      }
+      i += 1;
+    }
+  }
+
+  if (segmentStart < csvContent.length) {
+    const tail = csvContent.slice(segmentStart);
+    result += inQuotes ? tail : tail.replace(UNQUOTED_DATE_REGEX, '$1"$2 $3, $4"');
+  }
+
+  return result;
 }
 
 /**
