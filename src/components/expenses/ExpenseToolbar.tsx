@@ -10,6 +10,7 @@ import {
   Building2,
   CreditCard,
   Trash2,
+  Car,
 } from 'lucide-react';
 import { TAX_CATEGORIES } from '../../utils/taxCategories';
 
@@ -19,6 +20,7 @@ interface ExpenseToolbarProps {
   selectedCategory: string;
   onCategoryChange: (category: string) => void;
   onOpenManualModal: () => void;
+  onOpenMileageModal: () => void;
   onImportBankClick: () => void;
   onImportStripeClick: () => void;
   onClearCategoryClick: () => void;
@@ -31,6 +33,7 @@ export const ExpenseToolbar: React.FC<ExpenseToolbarProps> = ({
   selectedCategory,
   onCategoryChange,
   onOpenManualModal,
+  onOpenMileageModal,
   onImportBankClick,
   onImportStripeClick,
   onClearCategoryClick,
@@ -100,6 +103,16 @@ export const ExpenseToolbar: React.FC<ExpenseToolbarProps> = ({
           >
             <CreditCard size={14} aria-hidden="true" />
             <span>Import Stripe Summary</span>
+          </button>
+
+          <button
+            type="button"
+            className="secondary-action-btn"
+            onClick={onOpenMileageModal}
+            title="Log business mileage and auto-calculate IRS deduction"
+          >
+            <Car size={14} aria-hidden="true" />
+            <span>Log Mileage</span>
           </button>
 
           <button

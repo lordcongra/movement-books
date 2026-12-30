@@ -13,6 +13,7 @@ import { ExpenseToolbar } from './ExpenseToolbar';
 import { ExpenseTable } from './ExpenseTable';
 import { SplitExpenseModal } from './SplitExpenseModal';
 import { ManualExpenseModal } from './ManualExpenseModal';
+import { MileageExpenseModal } from './MileageExpenseModal';
 import { DeleteConfirmModal } from '../common/DeleteConfirmModal';
 import { sumAmounts } from '../../utils/currencyMath';
 import './ExpenseTab.css';
@@ -34,6 +35,7 @@ export const ExpenseTab: React.FC = () => {
   const [splitModalRecord, setSplitModalRecord] = useState<ExpenseRecord | null>(null);
   const [isSplitModalOpen, setIsSplitModalOpen] = useState(false);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [isMileageModalOpen, setIsMileageModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
   // Filter records based on active year, category, and search query
@@ -138,6 +140,7 @@ export const ExpenseTab: React.FC = () => {
         selectedCategory={selectedCategory}
         onCategoryChange={setSelectedCategory}
         onOpenManualModal={() => setIsManualModalOpen(true)}
+        onOpenMileageModal={() => setIsMileageModalOpen(true)}
         onImportBankClick={() => dropzoneRef.current?.triggerBankUpload()}
         onImportStripeClick={() => dropzoneRef.current?.triggerStripeUpload()}
         onClearCategoryClick={() => setIsDeleteModalOpen(true)}
@@ -168,6 +171,12 @@ export const ExpenseTab: React.FC = () => {
       <ManualExpenseModal
         isOpen={isManualModalOpen}
         onClose={() => setIsManualModalOpen(false)}
+        onAdd={addExpense}
+      />
+
+      <MileageExpenseModal
+        isOpen={isMileageModalOpen}
+        onClose={() => setIsMileageModalOpen(false)}
         onAdd={addExpense}
       />
 
